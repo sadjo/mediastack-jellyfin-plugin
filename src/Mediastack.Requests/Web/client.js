@@ -347,9 +347,14 @@
     // ---------- entrée de menu ----------
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14l4-4h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-6 9h-2v-2H9V8h2V6h2v2h2v2h-2z"/></svg>';
 
+    // Ne modifie le DOM que si la valeur change : sinon l'observateur ci-dessous se relancerait sans fin
     function updateBadges() {
-        var n = activeCount();
-        document.querySelectorAll('[data-msr-badge]').forEach(function (b) { b.textContent = n; b.hidden = n === 0; });
+        var n = String(activeCount());
+        document.querySelectorAll('[data-msr-badge]').forEach(function (b) {
+            if (b.textContent !== n) { b.textContent = n; }
+            var hide = n === '0';
+            if (b.hidden !== hide) { b.hidden = hide; }
+        });
     }
 
     function addEntries() {
@@ -392,7 +397,19 @@
             state.allowed = !!(me && me.allowed);
             if (!state.allowed) { return; }
             addEntries();
-            new MutationObserver(function () { addEntries(); }).observe(document.body, { childList: true, subtree: true });
+            // Le client web reconstruit son menu en naviguant : on repasse au plus toutes les 500 ms,
+            // en ignorant les changements faits par ce script
+            var scheduled = false;
+            new MutationObserver(function (mutations) {
+                if (scheduled) { return; }
+                var external = mutations.some(function (m) {
+                    var t = m.target;
+                    return !(t.closest && (t.closest('[data-msr-entry]') || t.closest('.msr-overlay')));
+                });
+                if (!external) { return; }
+                scheduled = true;
+                setTimeout(function () { scheduled = false; addEntries(); }, 500);
+            }).observe(document.body, { childList: true, subtree: true });
             loadRequests(true);
         }, function () { /* utilisateur sans droit ou service indisponible : rien n'est ajouté */ });
         return true;
