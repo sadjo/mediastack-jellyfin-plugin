@@ -103,6 +103,7 @@
         '.msr-badge{margin-left:auto;background:#00a4dc;color:#001018;font-size:11px;font-weight:700;border-radius:99px;padding:1px 7px}' +
         '.msr-headbtn{background:none;border:0;color:inherit;cursor:pointer;padding:8px;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;position:relative}' +
         '.msr-headbtn .msr-badge{position:absolute;top:2px;right:0}' +
+        '.msr-fab{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:999;background:#00a4dc;color:#001018;border-radius:50%;width:56px;height:56px;box-shadow:0 2px 8px #0008}' +
         '@media(max-width:700px){.msr-detail{grid-template-columns:minmax(0,1fr)}.msr-detail .msr-po{max-width:160px}.msr-row{grid-template-columns:44px minmax(0,1fr);}.msr-row .msr-po{width:44px}.msr-row .msr-when{display:none}.msr-row>div:nth-child(3){grid-column:2}.msr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.msr-seg{margin-left:0}}';
 
     // ---------- page ----------
@@ -348,6 +349,35 @@
     var ICON = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14l4-4h12a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-6 9h-2v-2H9V8h2V6h2v2h2v2h-2z"/></svg>';
 
     // Ne modifie le DOM que si la valeur change : sinon l'observateur ci-dessous se relancerait sans fin
+    var startedAt = Date.now();
+
+    function log(msg) { try { console.info('[Mediastack Requests] ' + msg); } catch (e) { /* console absente */ } }
+
+    function placeHeaderButton(btn) {
+        var legacy = document.querySelector('.headerRight');
+        if (legacy && legacy.offsetParent !== null) {
+            legacy.insertBefore(btn, legacy.firstChild);
+            return 'barre classique';
+        }
+        var search = document.querySelector('.headerSearchButton, header a[href*="search"], header button[aria-label*="echerch"], header button[aria-label*="earch"], header [title*="echerch"], header [title*="earch"]');
+        if (search) {
+            var item = search.closest('a,button');
+            if (item && item.parentNode) {
+                item.parentNode.insertBefore(btn, item);
+                return 'barre d\'application';
+            }
+        }
+        var toolbar = document.querySelector('header .MuiToolbar-root, .MuiAppBar-root .MuiToolbar-root, .skinHeader');
+        if (toolbar) {
+            toolbar.appendChild(btn);
+            return 'fin de la barre';
+        }
+        if (Date.now() - startedAt < 5000) { return null; } // la barre n'est peut-être pas encore affichée
+        btn.classList.add('msr-fab');
+        document.body.appendChild(btn);
+        return 'bouton flottant';
+    }
+
     function updateBadges() {
         var n = String(activeCount());
         document.querySelectorAll('[data-msr-badge]').forEach(function (b) {
@@ -372,9 +402,11 @@
             var anchor = drawer.querySelector('.userMenuOptions') || drawer.querySelector('.adminMenuOptions');
             if (anchor) { drawer.insertBefore(section, anchor); } else { drawer.appendChild(section); }
         }
-        // Barre du haut (toutes mises en page, mobile compris)
-        var header = document.querySelector('.headerRight') || document.querySelector('header .MuiToolbar-root');
-        if (header && !header.querySelector('[data-msr-entry]')) {
+        // Barre du haut : mise en page classique (.headerRight) ou barre d'application de Jellyfin 12,
+        // où l'on se place juste avant le bouton de recherche ; à défaut, bouton flottant.
+        var fab = document.querySelector('.msr-fab');
+        if (fab && (document.querySelector('.headerRight') || document.querySelector('header'))) { fab.remove(); }
+        if (!document.querySelector('.msr-headbtn')) {
             var btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'msr-headbtn headerButton';
@@ -383,7 +415,8 @@
             btn.setAttribute('aria-label', 'Demandes');
             btn.innerHTML = ICON + '<span class="msr-badge" data-msr-badge hidden></span>';
             btn.addEventListener('click', function () { open('search'); });
-            header.insertBefore(btn, header.firstChild);
+            var placed = placeHeaderButton(btn);
+            if (placed) { log('bouton « Demandes » ajouté : ' + placed); }
         }
         updateBadges();
     }
@@ -393,8 +426,10 @@
         var style = document.createElement('style');
         style.textContent = css;
         document.head.appendChild(style);
+        log('chargé, vérification du droit de demande…');
         getJSON('Me').then(function (me) {
             state.allowed = !!(me && me.allowed);
+            log(state.allowed ? 'droit de demande : oui' : 'droit de demande : non' + (me && me.reachable === false ? ' (admin injoignable)' : ''));
             if (!state.allowed) { return; }
             addEntries();
             // Le client web reconstruit son menu en naviguant : on repasse au plus toutes les 500 ms,
@@ -411,7 +446,7 @@
                 setTimeout(function () { scheduled = false; addEntries(); }, 500);
             }).observe(document.body, { childList: true, subtree: true });
             loadRequests(true);
-        }, function () { /* utilisateur sans droit ou service indisponible : rien n'est ajouté */ });
+        }, function (e) { log('vérification impossible (' + (e && e.status ? 'HTTP ' + e.status : e) + ')'); });
         return true;
     }
 
