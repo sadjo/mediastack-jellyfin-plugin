@@ -89,18 +89,19 @@ public class RequestsController : ControllerBase
 
         return Ok(new
         {
-            results = items.Select(i => new
+            // Noms en minuscules écrits explicitement : Jellyfin garde la casse C# (PascalCase) en JSON
+            results = items.Select(i => new Dictionary<string, object?>
             {
-                i.Type,
-                i.TmdbId,
-                i.ImdbId,
-                i.Title,
-                i.Year,
-                i.PosterUrl,
-                i.Overview,
-                inLibrary = i.LibraryItemId is not null,
-                i.LibraryItemId,
-                request = titles?[i.TmdbId.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                ["type"] = i.Type,
+                ["tmdbId"] = i.TmdbId,
+                ["imdbId"] = i.ImdbId,
+                ["title"] = i.Title,
+                ["year"] = i.Year,
+                ["posterUrl"] = i.PosterUrl,
+                ["overview"] = i.Overview,
+                ["inLibrary"] = i.LibraryItemId is not null,
+                ["libraryItemId"] = i.LibraryItemId,
+                ["request"] = titles?[i.TmdbId.ToString(System.Globalization.CultureInfo.InvariantCulture)]?.DeepClone(),
             }),
         });
     }
@@ -113,7 +114,18 @@ public class RequestsController : ControllerBase
             return denied;
         }
 
-        return Ok(await _catalog.GetSeasonsAsync(tmdbId, ct).ConfigureAwait(false));
+        var info = await _catalog.GetSeasonsAsync(tmdbId, ct).ConfigureAwait(false);
+        return Ok(new Dictionary<string, object?>
+        {
+            ["known"] = info.Known,
+            ["available"] = info.Available,
+            ["seasons"] = info.Seasons.Select(x => new Dictionary<string, object?>
+            {
+                ["number"] = x.Number,
+                ["name"] = x.Name,
+                ["episodeCount"] = x.EpisodeCount,
+            }),
+        });
     }
 
     [HttpGet("Requests")]
