@@ -117,7 +117,9 @@
             root.addEventListener('submit', onSubmit);
             root.addEventListener('change', onChange);
             document.body.appendChild(root);
+            // Entrée d'historique : le bouton « retour » (Android compris) ferme la page
             history.pushState({ msr: true }, '');
+            openedAt = location.href;
             document.body.style.overflow = 'hidden';
         }
         state.view = view || state.view;
@@ -125,14 +127,28 @@
         render();
         if (state.view === 'mine') { loadRequests(); }
     }
+    var openedAt = null;
+
     function close() {
         if (!root) { return; }
         root.remove();
         root = null;
+        openedAt = null;
         document.body.style.overflow = '';
     }
-    window.addEventListener('popstate', function () { close(); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root) { history.back(); } });
+
+    /** Fermeture par la croix ou Échap : retire aussi l'entrée d'historique ajoutée à l'ouverture. */
+    function dismiss() {
+        var ours = history.state && history.state.msr;
+        close();
+        if (ours) { history.back(); }
+    }
+
+    window.addEventListener('popstate', close);
+    window.addEventListener('hashchange', close);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && root) { dismiss(); } });
+    // Navigation de Jellyfin sans événement (routeur) : la page se ferme si l'adresse change
+    setInterval(function () { if (root && openedAt !== null && location.href !== openedAt) { close(); } }, 500);
 
     function render() {
         if (!root) { return; }
@@ -248,7 +264,7 @@
         if (!el) { return; }
         var act = el.getAttribute('data-act');
         if (act === 'close') {
-            if (state.detail) { state.detail = null; state.toast = null; render(); } else { history.back(); }
+            if (state.detail) { state.detail = null; state.toast = null; render(); } else { dismiss(); }
         } else if (act === 'view') {
             state.view = el.getAttribute('data-view'); state.detail = null; state.error = null; render();
             if (state.view === 'mine') { loadRequests(); }
@@ -259,8 +275,9 @@
         } else if (act === 'back') {
             state.detail = null; state.toast = null; render();
         } else if (act === 'play') {
-            history.back();
-            setTimeout(function () { window.location.hash = '#/details?id=' + encodeURIComponent(el.getAttribute('data-id')); }, 50);
+            var id = el.getAttribute('data-id');
+            dismiss();
+            setTimeout(function () { window.location.hash = '#/details?id=' + encodeURIComponent(id); }, 50);
         }
     }
     function onChange(e) {
