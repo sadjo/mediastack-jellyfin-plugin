@@ -3,6 +3,14 @@
     "guid": "24a4f6cb-2d43-4b02-af61-20ce5b17722e",
     "versions": [
       {
+        "version": "1.0.7.0",
+        "changelog": "Merge pull request 'Résultats de recherche et saisons avec les bons noms JSON' (#7) from fix/noms-json into main",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/sadjo/mediastack-jellyfin-plugin/releases/download/v1.0.7/mediastack-requests_1.0.7.zip",
+        "checksum": "97f5b112ef0f1cbbdec0900d4725f8c6",
+        "timestamp": "2026-11-30T14:48:06Z"
+      },
+      {
         "version": "1.0.6.0",
         "changelog": "Merge pull request 'Page Demandes fermée à chaque changement d’écran' (#6) from fix/fermeture into main",
         "targetAbi": "12.0.0.0",
