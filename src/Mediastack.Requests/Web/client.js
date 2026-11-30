@@ -101,7 +101,7 @@
         '.msr-when{font-size:.8em;color:#9a9a9a;text-align:right}' +
         '.msr-empty{color:#9a9a9a;padding:30px 0}' +
         '.msr-badge{margin-left:auto;background:#00a4dc;color:#001018;font-size:11px;font-weight:700;border-radius:99px;padding:1px 7px}' +
-        '.msr-headbtn{background:none;border:0;color:inherit;cursor:pointer;padding:8px;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;position:relative}' +
+        '.msr-headbtn{background:none;border:0;color:inherit;cursor:pointer;padding:8px;min-width:44px;min-height:44px;display:inline-flex!important;align-items:center;justify-content:center;position:relative;vertical-align:middle}' +
         '.msr-headbtn .msr-badge{position:absolute;top:2px;right:0}' +
         '.msr-fab{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:999;background:#00a4dc;color:#001018;border-radius:50%;width:56px;height:56px;box-shadow:0 2px 8px #0008}' +
         '@media(max-width:700px){.msr-detail{grid-template-columns:minmax(0,1fr)}.msr-detail .msr-po{max-width:160px}.msr-row{grid-template-columns:44px minmax(0,1fr);}.msr-row .msr-po{width:44px}.msr-row .msr-when{display:none}.msr-row>div:nth-child(3){grid-column:2}.msr-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.msr-seg{margin-left:0}}';
@@ -350,24 +350,31 @@
 
     // Ne modifie le DOM que si la valeur change : sinon l'observateur ci-dessous se relancerait sans fin
     var startedAt = Date.now();
+    var placements = 0; // borne les replacements si le bouton reste invisible
 
     function log(msg) { try { console.info('[Mediastack Requests] ' + msg); } catch (e) { /* console absente */ } }
 
+    // Jellyfin 12 garde l'ancienne barre dans la page, masquée : on ne retient que des éléments affichés
+    function visible(el) { return !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'; }
+    function firstVisible(selector) {
+        var list = document.querySelectorAll(selector);
+        for (var i = 0; i < list.length; i++) { if (visible(list[i])) { return list[i]; } }
+        return null;
+    }
+
     function placeHeaderButton(btn) {
-        var legacy = document.querySelector('.headerRight');
-        if (legacy && legacy.offsetParent !== null) {
+        var legacy = firstVisible('.headerRight');
+        if (legacy) {
             legacy.insertBefore(btn, legacy.firstChild);
             return 'barre classique';
         }
-        var search = document.querySelector('.headerSearchButton, header a[href*="search"], header button[aria-label*="echerch"], header button[aria-label*="earch"], header [title*="echerch"], header [title*="earch"]');
-        if (search) {
-            var item = search.closest('a,button');
-            if (item && item.parentNode) {
-                item.parentNode.insertBefore(btn, item);
-                return 'barre d\'application';
-            }
+        var search = firstVisible('header a[href*="search"], header button[aria-label*="echerch"], header button[aria-label*="earch"], header [title*="echerch"], header [title*="earch"], .headerSearchButton');
+        var item = search && search.closest('a,button');
+        if (item && item.parentNode) {
+            item.parentNode.insertBefore(btn, item);
+            return 'barre d\'application';
         }
-        var toolbar = document.querySelector('header .MuiToolbar-root, .MuiAppBar-root .MuiToolbar-root, .skinHeader');
+        var toolbar = firstVisible('header .MuiToolbar-root, .MuiAppBar-root .MuiToolbar-root, .skinHeader');
         if (toolbar) {
             toolbar.appendChild(btn);
             return 'fin de la barre';
@@ -404,19 +411,22 @@
         }
         // Barre du haut : mise en page classique (.headerRight) ou barre d'application de Jellyfin 12,
         // où l'on se place juste avant le bouton de recherche ; à défaut, bouton flottant.
-        var fab = document.querySelector('.msr-fab');
-        if (fab && (document.querySelector('.headerRight') || document.querySelector('header'))) { fab.remove(); }
-        if (!document.querySelector('.msr-headbtn')) {
+        var current = document.querySelector('.msr-headbtn');
+        if (current && placements < 30 && (current.classList.contains('msr-fab') ? (firstVisible('.headerRight') || firstVisible('header')) : !visible(current))) {
+            current.remove();
+            current = null;
+        }
+        if (!current) {
             var btn = document.createElement('button');
             btn.type = 'button';
-            btn.className = 'msr-headbtn headerButton';
+            btn.className = 'msr-headbtn';
             btn.setAttribute('data-msr-entry', '');
             btn.setAttribute('title', 'Demandes');
             btn.setAttribute('aria-label', 'Demandes');
             btn.innerHTML = ICON + '<span class="msr-badge" data-msr-badge hidden></span>';
             btn.addEventListener('click', function () { open('search'); });
             var placed = placeHeaderButton(btn);
-            if (placed) { log('bouton « Demandes » ajouté : ' + placed); }
+            if (placed) { placements++; log('bouton « Demandes » ajouté : ' + placed); }
         }
         updateBadges();
     }
@@ -445,6 +455,8 @@
                 scheduled = true;
                 setTimeout(function () { scheduled = false; addEntries(); }, 500);
             }).observe(document.body, { childList: true, subtree: true });
+            // Filet de sécurité : la barre peut devenir visible sans changement du DOM (classe CSS)
+            setInterval(addEntries, 2000);
             loadRequests(true);
         }, function (e) { log('vérification impossible (' + (e && e.status ? 'HTTP ' + e.status : e) + ')'); });
         return true;
