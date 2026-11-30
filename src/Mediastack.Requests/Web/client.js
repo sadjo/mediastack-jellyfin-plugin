@@ -394,6 +394,7 @@
     // Ne modifie le DOM que si la valeur change : sinon l'observateur ci-dessous se relancerait sans fin
     var startedAt = Date.now();
     var placements = 0; // borne les replacements si le bouton reste invisible
+    var placementsHref = location.href;
 
     function log(msg) { try { console.info('[Mediastack Requests] ' + msg); } catch (e) { /* console absente */ } }
 
@@ -437,8 +438,18 @@
         });
     }
 
+    /** Lecteur vidéo de Jellyfin (route « video ») : aucun bouton par-dessus la vidéo. */
+    function inPlayback() {
+        return /^#\/video\b/.test(location.hash) || /\/video\/?$/.test(location.pathname)
+            || !!firstVisible('.videoPlayerContainer');
+    }
+
     function addEntries() {
         if (!state.allowed) { return; }
+        if (inPlayback()) {
+            document.querySelectorAll('.msr-headbtn').forEach(function (b) { b.remove(); });
+            return;
+        }
         // Menu latéral du client web (mise en page classique)
         var drawer = document.querySelector('.mainDrawer-scrollContainer');
         if (drawer && !drawer.querySelector('[data-msr-entry]')) {
@@ -454,6 +465,8 @@
         }
         // Barre du haut : mise en page classique (.headerRight) ou barre d'application de Jellyfin 12,
         // où l'on se place juste avant le bouton de recherche ; à défaut, bouton flottant.
+        // La limite de replacements vaut pour un écran : elle repart à zéro à chaque navigation
+        if (location.href !== placementsHref) { placementsHref = location.href; placements = 0; }
         var current = document.querySelector('.msr-headbtn');
         if (current && placements < 30 && (current.classList.contains('msr-fab') ? (firstVisible('.headerRight') || firstVisible('header')) : !visible(current))) {
             current.remove();
