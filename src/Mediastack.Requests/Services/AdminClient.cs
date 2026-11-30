@@ -44,7 +44,13 @@ public class AdminClient
             return AdminResponse.Failure(HttpStatusCode.ServiceUnavailable, "plugin non configuré (adresse de l'admin ou jeton manquant)");
         }
 
-        using var request = new HttpRequestMessage(method, config.AdminUrl.TrimEnd('/') + path);
+        if (!Uri.TryCreate(config.AdminUrl.Trim().TrimEnd('/') + path, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        {
+            _logger.LogWarning("Adresse de l'admin mediastack invalide dans la configuration du plugin");
+            return AdminResponse.Failure(HttpStatusCode.ServiceUnavailable, "adresse de l'admin invalide dans la configuration du plugin");
+        }
+
+        using var request = new HttpRequestMessage(method, uri);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiToken.Trim());
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         if (body is not null)
@@ -75,7 +81,7 @@ public class AdminClient
 
             return new AdminResponse(response.StatusCode, json, null);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidOperationException)
         {
             _logger.LogWarning("Admin mediastack injoignable : {Message}", e.Message);
             return AdminResponse.Failure(HttpStatusCode.BadGateway, "admin mediastack injoignable");
