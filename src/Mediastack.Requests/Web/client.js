@@ -54,7 +54,7 @@
 
     // ---------- styles ----------
     var css = '' +
-        '.msr-overlay{position:fixed;inset:0;z-index:1000;background:#101010;color:#e8e8e8;overflow:auto;font-family:inherit;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}' +
+        '.msr-overlay{position:fixed;inset:0;z-index:1250;background:#101010;color:#e8e8e8;overflow:auto;font-family:inherit;padding:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}' +
         '.msr-wrap{max-width:1200px;margin:0 auto;padding:18px max(4vw,16px) 40px}' +
         '.msr-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}' +
         '.msr-top h2{margin:0;font-size:1.5em;font-weight:600}' +
