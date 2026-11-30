@@ -3,6 +3,7 @@ using System.Net.Mime;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using Mediastack.Requests.Services;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -24,12 +25,14 @@ public class RequestsController : ControllerBase
     private readonly AdminClient _admin;
     private readonly PermissionCache _permissions;
     private readonly CatalogService _catalog;
+    private readonly ILibraryManager _library;
 
-    public RequestsController(AdminClient admin, PermissionCache permissions, CatalogService catalog)
+    public RequestsController(AdminClient admin, PermissionCache permissions, CatalogService catalog, ILibraryManager library)
     {
         _admin = admin;
         _permissions = permissions;
         _catalog = catalog;
+        _library = library;
     }
 
     /// <summary>Script de l'interface, injecté dans le client web.</summary>
@@ -150,12 +153,21 @@ public class RequestsController : ControllerBase
 
         // Seuls ces champs sont relayés ; l'utilisateur est celui de la session, jamais celui du corps
         var payload = new JsonObject { ["userId"] = CurrentUserId() };
-        foreach (var key in new[] { "type", "tmdbId", "imdbId", "title", "year", "posterUrl", "overview", "seasons", "futureSeasons", "message" })
+        foreach (var key in new[] { "type", "tmdbId", "imdbId", "title", "year", "posterUrl", "overview", "seasons", "futureSeasons", "message", "versionReason" })
         {
             if (body.TryGetPropertyValue(key, out var value) && value is not null)
             {
                 payload[key] = value.DeepClone();
             }
+        }
+
+        // Autre version : chemin actuel du titre, lu dans la bibliothèque (jamais fourni par le navigateur)
+        if (body.TryGetPropertyValue("libraryItemId", out var itemNode)
+            && itemNode is JsonValue itemValue && itemValue.TryGetValue<string>(out var itemId)
+            && Guid.TryParse(itemId, out var itemGuid)
+            && _library.GetItemById(itemGuid) is { } item && !string.IsNullOrEmpty(item.Path))
+        {
+            payload["libraryPath"] = item.Path;
         }
 
         return Relay(await _admin.CreateRequestAsync(payload, ct).ConfigureAwait(false));

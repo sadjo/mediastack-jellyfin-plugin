@@ -74,7 +74,7 @@
         '.msr-t{font-size:.95em;margin-top:8px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
         '.msr-y{font-size:.82em;color:#9a9a9a}' +
         '.msr-btn{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:600;font-size:.88em;background:#00a4dc;color:#001018;cursor:pointer;min-height:40px}' +
-        '.msr-btn.ghost{background:#2c2c2c;color:#ccc}.msr-btn.block{width:100%;margin-top:8px}.msr-btn:disabled{opacity:.5;cursor:default}' +
+        '.msr-btn.ghost{background:#2c2c2c;color:#ccc}.msr-btn.block{width:100%;margin-top:8px}.msr-btn.block+.msr-btn.block{margin-top:6px}.msr-btn:disabled{opacity:.5;cursor:default}' +
         '.msr-detail{display:grid;grid-template-columns:220px minmax(0,1fr);gap:26px}' +
         '.msr-detail .msr-po{max-width:220px}' +
         '.msr-meta{color:#9a9a9a;margin:4px 0 12px}' +
@@ -179,16 +179,23 @@
         }
         return html + '<div class="msr-grid">' + state.results.map(function (r, i) {
             var pill = '', btn;
-            if (r.inLibrary && r.type === 'movie') {
-                pill = '<span class="msr-pill ok">Disponible</span>';
-                btn = '<button class="msr-btn ghost block" data-act="play" data-id="' + esc(r.libraryItemId) + '">Ouvrir</button>';
-            } else if (r.request && (r.request.status === 'pending' || r.request.status === 'in_progress')) {
+            var open = r.request && (r.request.status === 'pending' || r.request.status === 'in_progress');
+            var other = '<button class="msr-btn ghost block" data-act="version" data-i="' + i + '">Autre version</button>';
+            if (r.inLibrary) {
+                if (open && r.request.version) {
+                    pill = '<span class="msr-pill ' + STATUS[r.request.status].cls + '">Version demandée</span>';
+                } else {
+                    pill = '<span class="msr-pill ok">' + (r.type === 'movie' ? 'Disponible' : 'Dans la bibliothèque') + '</span>';
+                }
+                btn = (r.type === 'movie'
+                    ? '<button class="msr-btn ghost block" data-act="play" data-id="' + esc(r.libraryItemId) + '">Ouvrir</button>'
+                    : '<button class="msr-btn block" data-act="detail" data-i="' + i + '">Compléter</button>') + other;
+            } else if (open) {
                 var s = STATUS[r.request.status];
                 pill = '<span class="msr-pill ' + s.cls + '">' + (r.request.status === 'pending' ? 'Déjà demandé' : s.label) + '</span>';
                 btn = '<button class="msr-btn ghost block" data-act="view" data-view="mine">Suivre</button>';
             } else {
-                if (r.inLibrary) { pill = '<span class="msr-pill ok">Dans la bibliothèque</span>'; }
-                btn = '<button class="msr-btn block" data-act="detail" data-i="' + i + '">' + (r.inLibrary ? 'Compléter' : 'Demander') + '</button>';
+                btn = '<button class="msr-btn block" data-act="detail" data-i="' + i + '">Demander</button>';
             }
             return '<div class="msr-card"><div style="position:relative">' + poster(r, 'msr-po') + pill + '</div>' +
                 '<div class="msr-t" title="' + esc(r.title) + '">' + esc(r.title) + '</div>' +
@@ -196,15 +203,22 @@
         }).join('') + '</div>';
     }
 
+    var REASONS = [['quality', 'Meilleure qualité'], ['vf', 'Version française'], ['vostfr', 'VOSTFR'], ['other', 'Autre (préciser dans le message)']];
+
     function renderDetail() {
-        var r = state.detail, isShow = r.type === 'show';
+        var r = state.detail, isShow = r.type === 'show', version = state.detailMode === 'version';
         var html = '<div class="msr-detail"><div>' + poster(r, 'msr-po') + '</div><div>' +
             '<h2 style="margin:0;font-size:1.6em">' + esc(r.title) + '</h2>' +
-            '<div class="msr-meta">' + (isShow ? 'Série' : 'Film') + (r.year ? ' · ' + esc(r.year) : '') + '</div>' +
+            '<div class="msr-meta">' + (isShow ? 'Série' : 'Film') + (r.year ? ' · ' + esc(r.year) : '') + (version ? ' · <b>autre version</b>' : '') + '</div>' +
             (r.overview ? '<p class="msr-ov">' + esc(r.overview) + '</p>' : '') +
             '<form data-form="request">';
+        if (version) {
+            html += '<div style="font-weight:600;margin-top:14px">Pourquoi une autre version ?</div>' +
+                '<div class="msr-search" style="margin:8px 0 0"><select name="reason" aria-label="Motif">' +
+                REASONS.map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('') + '</select></div>';
+        }
         if (isShow) {
-            html += '<div style="font-weight:600;margin-top:14px">Saisons à demander</div>';
+            html += '<div style="font-weight:600;margin-top:14px">' + (version ? 'Saisons à remplacer ou compléter d\'une autre version' : 'Saisons à demander') + '</div>';
             if (!state.seasons) {
                 html += '<p class="msr-empty" style="padding:10px 0">Chargement des saisons…</p>';
             } else if (!state.seasons.known) {
@@ -212,13 +226,15 @@
             } else {
                 html += '<div class="msr-seas">' + state.seasons.seasons.map(function (s) {
                     var have = state.seasons.available.indexOf(s.number) >= 0;
-                    return '<label class="' + (have ? 'dis' : '') + '"><input type="checkbox" name="season" value="' + s.number + '"' + (have ? ' disabled' : ' checked') + '>Saison ' + s.number +
-                        '<small>' + (have ? 'déjà disponible' : (s.episodeCount ? s.episodeCount + ' épisodes' : '')) + '</small></label>';
-                }).join('') + '<label><input type="checkbox" name="future">Toutes les futures saisons</label></div>';
+                    // Demande normale : saisons absentes ; autre version : saisons déjà présentes
+                    var off = version ? !have : have;
+                    return '<label class="' + (off ? 'dis' : '') + '"><input type="checkbox" name="season" value="' + s.number + '"' + (off ? ' disabled' : (version ? '' : ' checked')) + '>Saison ' + s.number +
+                        '<small>' + (have ? (version ? 'dans la bibliothèque' : 'déjà disponible') : (version ? 'absente' : (s.episodeCount ? s.episodeCount + ' épisodes' : ''))) + '</small></label>';
+                }).join('') + (version ? '' : '<label><input type="checkbox" name="future">Toutes les futures saisons</label>') + '</div>';
             }
         }
         html += '<div style="font-weight:600;margin:12px 0 6px">Message pour l\'admin (facultatif)</div>' +
-            '<textarea name="message" maxlength="1000" placeholder="En VF si possible…"></textarea>' +
+            '<textarea name="message" maxlength="1000" placeholder="' + (version ? 'Ex. en 4K, avec la piste VFF…' : 'En VF si possible…') + '"></textarea>' +
             '<div class="msr-actions"><button class="msr-btn" type="submit"' + (state.busy ? ' disabled' : '') + '>' + submitLabel() + '</button>' +
             '<button class="msr-btn ghost" type="button" data-act="back">Annuler</button></div></form>';
         if (state.toast) { html += '<div class="msr-toast ' + state.toast.cls + '">' + esc(state.toast.text) + '</div>'; }
@@ -226,9 +242,10 @@
     }
 
     function submitLabel() {
-        if (!state.detail || state.detail.type !== 'show' || !root) { return 'Demander'; }
+        var version = state.detailMode === 'version';
+        if (!state.detail || state.detail.type !== 'show' || !root) { return version ? 'Demander cette version' : 'Demander'; }
         var n = root.querySelectorAll('input[name=season]:checked').length;
-        return n > 0 ? 'Demander ' + n + ' saison' + (n > 1 ? 's' : '') : 'Demander';
+        return n > 0 ? 'Demander ' + n + ' saison' + (n > 1 ? 's' : '') + (version ? ' (autre version)' : '') : 'Demander';
     }
 
     function renderMine() {
@@ -252,7 +269,7 @@
             var prog = r.status === 'in_progress' && r.progress !== null && r.progress !== undefined
                 ? '<div class="msr-prog"><b style="width:' + Math.round(r.progress * 100) + '%"></b></div><div class="msr-ss">' + Math.round(r.progress * 100) + ' %</div>' : '';
             return '<div class="msr-row">' + poster(r, 'msr-po') +
-                '<div><div style="font-weight:600">' + esc(r.title) + '</div><div class="msr-ss">' + (r.type === 'show' ? 'Série' + (r.seasonsLabel ? ' · ' + esc(r.seasonsLabel) : '') : 'Film' + (r.year ? ' · ' + esc(r.year) : '')) + '</div></div>' +
+                '<div><div style="font-weight:600">' + esc(r.title) + '</div><div class="msr-ss">' + (r.type === 'show' ? 'Série' + (r.seasonsLabel ? ' · ' + esc(r.seasonsLabel) : '') : 'Film' + (r.year ? ' · ' + esc(r.year) : '')) + (r.versionReason ? ' · autre version (' + esc(r.versionReasonLabel) + ')' : '') + '</div></div>' +
                 '<div><span class="msr-st"><i class="msr-dot ' + s.cls + '"></i>' + esc(label) + '</span>' + prog + '</div>' +
                 '<div class="msr-when">' + esc(when(r.createdAt)) + '</div></div>';
         }).join('') + '</div>' : '<p class="msr-empty">Aucune demande ici.</p>');
@@ -271,7 +288,9 @@
         } else if (act === 'filter') {
             state.filter = el.getAttribute('data-f'); render();
         } else if (act === 'detail') {
-            showDetail(state.results[+el.getAttribute('data-i')]);
+            showDetail(state.results[+el.getAttribute('data-i')], 'new');
+        } else if (act === 'version') {
+            showDetail(state.results[+el.getAttribute('data-i')], 'version');
         } else if (act === 'back') {
             state.detail = null; state.toast = null; render();
         } else if (act === 'play') {
@@ -286,12 +305,14 @@
             if (b) { b.textContent = submitLabel(); }
         }
     }
+    function field(form, name) { return form.elements.namedItem(name); }
+
     function onSubmit(e) {
         e.preventDefault();
         var form = e.target;
         if (form.getAttribute('data-form') === 'search') {
-            state.query = form.q.value.trim();
-            state.type = form.type.value;
+            state.query = field(form, 'q').value.trim();
+            state.type = field(form, 'type').value;
             search();
         } else if (form.getAttribute('data-form') === 'request') {
             sendRequest(form);
@@ -308,8 +329,8 @@
         }).then(function () { state.busy = false; render(); });
     }
 
-    function showDetail(item) {
-        state.detail = item; state.seasons = null; state.toast = null;
+    function showDetail(item, mode) {
+        state.detail = item; state.detailMode = mode || 'new'; state.seasons = null; state.toast = null;
         render();
         if (item.type === 'show') {
             getJSON('Seasons/' + item.tmdbId).then(function (s) { state.seasons = s; }, function () {
@@ -330,23 +351,28 @@
     }
 
     function sendRequest(form) {
-        var r = state.detail, seasons = [], future = false;
+        var r = state.detail, seasons = [], future = false, version = state.detailMode === 'version';
         if (r.type === 'show') {
             seasons = Array.prototype.map.call(form.querySelectorAll('input[name=season]:checked'), function (i) { return +i.value; });
-            if (form.seasonsText) { seasons = parseSeasons(form.seasonsText.value); }
-            future = !!(form.future && form.future.checked);
+            if (field(form, 'seasonsText')) { seasons = parseSeasons(field(form, 'seasonsText').value); }
+            future = !version && !!(field(form, 'future') && field(form, 'future').checked);
             if (!seasons.length && !future) {
                 state.toast = { cls: 'err', text: 'Choisis au moins une saison.' }; render(); return;
             }
         }
         state.busy = true; render();
-        postJSON('Requests', {
+        var body = {
             type: r.type, tmdbId: r.tmdbId, imdbId: r.imdbId, title: r.title, year: r.year, posterUrl: r.posterUrl,
-            overview: r.overview, seasons: seasons, futureSeasons: future, message: form.message.value
-        }).then(function (data) {
+            overview: r.overview, seasons: seasons, futureSeasons: future, message: field(form, 'message').value
+        };
+        if (version) {
+            body.versionReason = field(form, 'reason').value;
+            body.libraryItemId = r.libraryItemId;
+        }
+        postJSON('Requests', body).then(function (data) {
             var created = data && data.created;
-            state.toast = { cls: 'ok', text: created ? 'Demande envoyée. Tu la retrouves dans « Mes demandes » ; l\'admin a été prévenu.' : 'Ce titre est déjà demandé : tu peux le suivre dans « Mes demandes ».' };
-            r.request = data && data.request ? { status: data.request.status } : r.request;
+            state.toast = { cls: 'ok', text: created ? 'Demande envoyée. Tu la retrouves dans « Mes demandes » ; l\'admin a été prévenu.' : (version ? 'Une autre version de ce titre est déjà demandée : tu peux la suivre dans « Mes demandes ».' : 'Ce titre est déjà demandé : tu peux le suivre dans « Mes demandes ».') };
+            r.request = data && data.request ? { status: data.request.status, version: !!data.request.versionReason } : r.request;
             loadRequests(true);
         }, function (err) {
             return errorText(err).then(function (t) { state.toast = { cls: 'err', text: t }; });
