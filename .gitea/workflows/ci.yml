@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build et tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # SDK .NET 10 dans un conteneur (démon Docker du NAS, socket monté par le runner)
+      - name: dotnet test
+        run: |
+          id=$(docker create -w /src -e DOTNET_CLI_TELEMETRY_OPTOUT=1 mcr.microsoft.com/dotnet/sdk:10.0 \
+            dotnet test Mediastack.Requests.slnx -c Release)
+          docker cp . "$id":/src
+          docker start -a "$id"; status=$?
+          docker rm "$id" >/dev/null
+          exit $status

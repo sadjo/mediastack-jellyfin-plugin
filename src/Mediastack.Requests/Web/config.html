@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <title>Mediastack Requests</title>
+</head>
+<body>
+    <div id="MediastackRequestsConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button">
+        <div data-role="content">
+            <div class="content-primary">
+                <h2 class="sectionTitle">Mediastack Requests</h2>
+                <p>Ajoute une page « Demandes » pour les utilisateurs autorisés. <b>Les droits se donnent dans l'admin mediastack</b> (écran Utilisateurs), pas ici.</p>
+                <form id="MediastackRequestsConfigForm">
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="AdminUrl" label="Adresse interne de l'admin" />
+                        <div class="fieldDescription">Jointe par le serveur Jellyfin, jamais par le navigateur. Par défaut : http://mediastack-admin:8080</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="password" id="ApiToken" label="Jeton de l'API" autocomplete="off" />
+                        <div class="fieldDescription">Valeur de PLUGIN_API_TOKEN dans le .env de mediastack.</div>
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="MetadataLanguage" label="Langue de la recherche (ex. fr)" />
+                    </div>
+                    <div class="inputContainer">
+                        <input is="emby-input" type="text" id="MetadataCountryCode" label="Pays (ex. FR)" />
+                    </div>
+                    <div>
+                        <button is="emby-button" type="submit" class="raised button-submit block"><span>Enregistrer</span></button>
+                        <button is="emby-button" type="button" id="MediastackTest" class="raised block"><span>Tester la connexion à l'admin</span></button>
+                    </div>
+                    <p id="MediastackTestResult"></p>
+                </form>
+            </div>
+        </div>
+        <script type="text/javascript">
+            (function () {
+                var pluginId = '24a4f6cb-2d43-4b02-af61-20ce5b17722e';
+                var page = document.querySelector('#MediastackRequestsConfigPage');
+                var fields = ['AdminUrl', 'ApiToken', 'MetadataLanguage', 'MetadataCountryCode'];
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        fields.forEach(function (f) { page.querySelector('#' + f).value = config[f] || ''; });
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+                page.querySelector('#MediastackRequestsConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        fields.forEach(function (f) { config[f] = page.querySelector('#' + f).value.trim(); });
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                    });
+                    return false;
+                });
+                page.querySelector('#MediastackTest').addEventListener('click', function () {
+                    var out = page.querySelector('#MediastackTestResult');
+                    out.textContent = 'Test en cours…';
+                    ApiClient.getJSON(ApiClient.getUrl('MediastackRequests/Test')).then(function (r) {
+                        out.textContent = r.ok ? 'Connexion à l\'admin réussie.' : 'Échec : ' + (r.error || 'inconnu') + ' (enregistrer d\'abord les réglages).';
+                    }, function () { out.textContent = 'Échec du test.'; });
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

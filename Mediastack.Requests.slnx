@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Mediastack.Requests/Mediastack.Requests.csproj" />
+  <Project Path="tests/Mediastack.Requests.Tests/Mediastack.Requests.Tests.csproj" />
+</Solution>

@@ -1,0 +1,88 @@
+name: Release
+
+# Publication : un tag vX.Y.Z posé sur main.
+#   1. tests + build (SDK .NET 10) → zip du plugin (DLL + meta.json)
+#   2. release GitHub du tag (dépôt miroir public) avec le zip en pièce jointe
+#   3. manifest.json mis à jour et poussé sur main → propagé sur GitHub par le miroir
+# Jellyfin lit https://raw.githubusercontent.com/<GITHUB_REPO>/main/manifest.json
+#
+# Secret  : GH_RELEASE_TOKEN  jeton GitHub (fine-grained, Contents: Read and write sur le dépôt miroir)
+# Secret  : REPO_TOKEN        (facultatif) jeton Gitea write:repository si le jeton automatique ne peut pas pousser sur main
+# Variable: GITHUB_REPO       défaut sadjo/mediastack-jellyfin-plugin
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
+      GITHUB_REPO: ${{ vars.GITHUB_REPO || 'sadjo/mediastack-jellyfin-plugin' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Vérifier le tag
+        run: |
+          echo "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::tag attendu : vX.Y.Z"; exit 1; }
+          git fetch -q origin main
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::le tag n'est pas sur main"; exit 1; }
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Tests et publication
+        run: |
+          id=$(docker create -w /src -e DOTNET_CLI_TELEMETRY_OPTOUT=1 mcr.microsoft.com/dotnet/sdk:10.0 sh -c \
+            "dotnet test Mediastack.Requests.slnx -c Release && dotnet publish src/Mediastack.Requests -c Release -p:Version=$VERSION -o /out")
+          docker cp . "$id":/src
+          docker start -a "$id" || { docker rm "$id"; exit 1; }
+          mkdir -p artifacts/publish
+          docker cp "$id":/out/. artifacts/publish/
+          docker rm "$id" >/dev/null
+          ls -l artifacts/publish
+
+      - name: Zip et manifest
+        run: |
+          ZIP="mediastack-requests_${VERSION}.zip"
+          URL="https://github.com/${GITHUB_REPO}/releases/download/${TAG}/${ZIP}"
+          NOTES=$(git tag -l --format='%(contents:subject)' "$TAG")
+          python3 -I scripts/package.py "$VERSION" artifacts/publish "$URL" "${NOTES:-Version $VERSION}"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Release GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "::error::secret GH_RELEASE_TOKEN absent"; exit 1; }
+          H=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          # Le miroir doit avoir poussé le commit du tag
+          for i in $(seq 1 30); do
+            curl -fsS -o /dev/null "${H[@]}" "https://api.github.com/repos/$GITHUB_REPO/commits/$GITHUB_SHA" && break
+            [ "$i" = 30 ] && { echo "::error::commit absent de GitHub (miroir non synchronisé)"; exit 1; }
+            sleep 10
+          done
+          body=$(python3 -I -c 'import json,os;print(json.dumps({"tag_name":os.environ["TAG"],"target_commitish":os.environ["GITHUB_SHA"],"name":os.environ["TAG"],"body":"Plugin Jellyfin Mediastack Requests "+os.environ["TAG"]}))')
+          release=$(curl -fsS "${H[@]}" "https://api.github.com/repos/$GITHUB_REPO/releases/tags/$TAG" || \
+                    curl -fsS -X POST "${H[@]}" -d "$body" "https://api.github.com/repos/$GITHUB_REPO/releases")
+          upload=$(printf '%s' "$release" | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["upload_url"].split("{")[0])')
+          curl -fsS -X POST "${H[@]}" -H "Content-Type: application/zip" --data-binary @"artifacts/$ZIP" "$upload?name=$ZIP" >/dev/null
+          echo "Release : https://github.com/$GITHUB_REPO/releases/tag/$TAG"
+
+      - name: Pousser manifest.json sur main
+        env:
+          PUSH_TOKEN: ${{ secrets.REPO_TOKEN || github.token }}
+        run: |
+          cp manifest.json /tmp/manifest.json
+          git checkout -q -B main origin/main
+          cp /tmp/manifest.json manifest.json
+          git config user.name "mediastack-release"
+          git config user.email "release@mediastack.invalid"
+          git add manifest.json
+          git commit -q -m "Manifest $TAG" || { echo "manifest inchangé"; exit 0; }
+          host=$(echo "$GITHUB_SERVER_URL" | sed -E 's#^https?://##')
+          git push -q "https://release:${PUSH_TOKEN}@${host}/${GITHUB_REPOSITORY}.git" HEAD:main

@@ -1,0 +1,14 @@
+# Description du plugin (format JPRM). La CI (scripts/package.py) en tire meta.json et le manifest.
+name: "Mediastack Requests"
+guid: "24a4f6cb-2d43-4b02-af61-20ce5b17722e"
+targetAbi: "12.0.0.0"
+framework: "net10.0"
+owner: "sadjo"
+category: "General"
+overview: "Demandes de films et de séries vers l'admin mediastack"
+description: >
+  Ajoute une page « Demandes » au client web et aux applis mobiles de Jellyfin : recherche TMDB en
+  français, demande de films ou de saisons, suivi du statut. Les droits sont donnés dans l'admin
+  mediastack ; le plugin relaie les demandes côté serveur avec un jeton partagé.
+artifacts:
+  - "Mediastack.Requests.dll"
